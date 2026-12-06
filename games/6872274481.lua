@@ -12833,6 +12833,104 @@ run(function()
 end)
 
 run(function()
+    local PhasePlace
+    local Teammates
+    -- tracked[entity] = {parts = {[BasePart] = true}, conn = RBXScriptConnection}
+    local tracked = {}
+
+    local function setIgnored(part, state)
+        if bedwars.QueryUtil and part:IsA('BasePart') then
+            pcall(bedwars.QueryUtil.setQueryIgnored, bedwars.QueryUtil, part, state)
+        end
+    end
+
+    local function untrack(ent)
+        local data = tracked[ent]
+        if not data then return end
+        tracked[ent] = nil
+        if data.conn then
+            data.conn:Disconnect()
+        end
+        for part in data.parts do
+            if part.Parent then
+                setIgnored(part, false)
+            end
+        end
+    end
+
+    local function shouldPhase(ent)
+        if not ent.Character or ent.Player == lplr then return false end
+        return Teammates.Enabled or ent.Targetable
+    end
+
+    local function track(ent)
+        if tracked[ent] or not shouldPhase(ent) then return end
+        local data = {parts = {}}
+        tracked[ent] = data
+
+        local function add(part)
+            if part:IsA('BasePart') and not data.parts[part] then
+                data.parts[part] = true
+                setIgnored(part, true)
+            end
+        end
+
+        for _, part in ent.Character:GetDescendants() do
+            add(part)
+        end
+        -- accessories / tools equipped after spawn
+        data.conn = ent.Character.DescendantAdded:Connect(add)
+    end
+
+    local function refresh()
+        for ent in tracked do
+            untrack(ent)
+        end
+        if PhasePlace.Enabled then
+            for _, ent in entitylib.List do
+                track(ent)
+            end
+        end
+    end
+
+    PhasePlace = vape.Categories.World:CreateModule({
+        Name = 'Phase Place',
+        Function = function(callback)
+            if callback then
+                PhasePlace:Clean(entitylib.Events.EntityAdded:Connect(track))
+                PhasePlace:Clean(entitylib.Events.EntityRemoved:Connect(untrack))
+                -- team changes flip Targetable, so re-evaluate on updates
+                PhasePlace:Clean(entitylib.Events.EntityUpdated:Connect(function(ent)
+                    if tracked[ent] and not shouldPhase(ent) then
+                        untrack(ent)
+                    elseif not tracked[ent] then
+                        track(ent)
+                    end
+                end))
+                for _, ent in entitylib.List do
+                    track(ent)
+                end
+            else
+                for ent in tracked do
+                    untrack(ent)
+                end
+            end
+        end,
+        Tooltip = 'Lets you place blocks through players standing in the way'
+    })
+    Teammates = PhasePlace:CreateToggle({
+        Name = 'Teammates',
+        Default = true,
+        Tooltip = 'Also place through teammates, not just enemies',
+        Function = function()
+            if PhasePlace.Enabled then
+                refresh()
+            end
+        end
+    })
+end)
+
+run(function()
     local Schematica
     local File
     local Mode
